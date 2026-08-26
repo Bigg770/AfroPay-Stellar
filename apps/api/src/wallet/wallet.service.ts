@@ -3,6 +3,9 @@ import { Horizon, Keypair } from 'stellar-sdk';
 import * as crypto from 'crypto';
 import { VaultService } from '../vault/vault.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { CacheService } from '../cache/cache.service';
+
+const WALLET_LIST_TTL_SECONDS = 300;
 
 const HORIZON_URL = process.env.STELLAR_HORIZON_URL ?? 'https://horizon-testnet.stellar.org';
 const server = new Horizon.Server(HORIZON_URL);
@@ -46,6 +49,7 @@ export class WalletService {
   constructor(
     private prisma: PrismaService,
     @Optional() private readonly vaultService?: VaultService,
+    @Optional() private readonly cacheService?: CacheService,
   ) {}
 
   /**
@@ -85,6 +89,7 @@ export class WalletService {
         isDefault,
       } as any,
     });
+    await this.cacheService?.invalidate(this.walletListCacheKey(userId));
 
     this.logger.log({
       event: 'wallet_created',
@@ -102,10 +107,16 @@ export class WalletService {
    * Get all wallets for a user, sorted by creation date.
    */
   async getWallets(userId: string) {
-    return this.prisma.wallet.findMany({
+    const cacheKey = this.walletListCacheKey(userId);
+    const cached = await this.cacheService?.get<any[]>(cacheKey);
+    if (cached) return cached;
+
+    const wallets = await this.prisma.wallet.findMany({
       where: { userId },
       orderBy: { createdAt: 'asc' },
     });
+    await this.cacheService?.set(cacheKey, wallets, WALLET_LIST_TTL_SECONDS);
+    return wallets;
   }
 
   /**
@@ -150,6 +161,7 @@ export class WalletService {
       where: { id: walletId },
       data: { isDefault: true },
     });
+    await this.cacheService?.invalidate(this.walletListCacheKey(userId));
 
     this.logger.log({
       event: 'wallet_set_default',
@@ -176,6 +188,7 @@ export class WalletService {
       where: { id: walletId },
       data: { alias },
     });
+    await this.cacheService?.invalidate(this.walletListCacheKey(userId));
 
     this.logger.log({
       event: 'wallet_alias_updated',
@@ -221,12 +234,17 @@ export class WalletService {
     await this.prisma.wallet.delete({
       where: { id: walletId },
     });
+    await this.cacheService?.invalidate(this.walletListCacheKey(userId));
 
     this.logger.log({
       event: 'wallet_deleted',
       userId,
       walletId,
     });
+  }
+
+  private walletListCacheKey(userId: string): string {
+    return `wallets:list:${userId}`;
   }
 
   async enableMultisig(walletId: string, userId: string) {

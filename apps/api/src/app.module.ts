@@ -8,6 +8,7 @@ import { MetricsModule } from './metrics/metrics.module';
 import { LoggerModule } from 'nestjs-pino';
 import { AdminModule } from './admin/admin.module';
 import { ComplianceModule } from './transaction/compliance.module';
+import { CacheModule } from './cache/cache.module';
 
 @Module({
   imports: [
@@ -29,6 +30,7 @@ import { ComplianceModule } from './transaction/compliance.module';
     TransactionModule,
     AdminModule,
     ComplianceModule,
+    CacheModule,
   ],
   controllers: [],
   providers: [],
